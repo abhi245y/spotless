@@ -14,6 +14,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 HERE = Path(__file__).resolve().parent
 ADAPTER = r"""
 const queue = [];
+window.process = {env: {SPOTLESS_FRONTEND: FRONTEND_ID}};
 window.__dirname = '/feature/standalone';
 const sources = SOURCE_DATA;
 function fail(message) { throw new Error(message); }
@@ -53,11 +54,15 @@ window.require = function(name) {
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--timeout", type=int, default=60)
+    manifest = (HERE / "spotifytv.standalone.manifest.json").read_text()
+    parser.add_argument("--frontend", default=json.loads(manifest)["frontends"][0]["id"])
     args = parser.parse_args()
-    sources = {"spotifytv.js": (HERE.parent / "spotifytv.js").read_text(),
-               "spotifytv.standalone.js": (HERE / "spotifytv.standalone.js").read_text(),
+    bundle = HERE.parent / "bundles" / args.frontend
+    sources = {"spotifytv.js": (bundle / "spotifytv.js").read_text(),
+               "spotifytv.standalone.js": (bundle / "spotifytv.standalone.js").read_text(),
+               "spotifytv.standalone.manifest.json": manifest,
                "standalone-shim.js": (HERE / "standalone-shim.js").read_text()}
-    adapter = ADAPTER.replace("SOURCE_DATA", json.dumps(sources))
+    adapter = ADAPTER.replace("FRONTEND_ID", json.dumps(args.frontend)).replace("SOURCE_DATA", json.dumps(sources))
     tests = (HERE / "test_patch.js").read_text()
     script = adapter + "\n" + tests + r"""
 queue.push({name:'entire generated bundle parses without execution', run() {

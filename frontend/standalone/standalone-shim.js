@@ -1,4 +1,4 @@
-/* Installed inside Spotify's module, after cG, dG, TG and uG are defined. */
+/* Installed inside Spotify's module, after __SPOTLESS_BASE__, __SPOTLESS_PS5__, __SPOTLESS_LINKER__ and __SPOTLESS_SESSION__ are defined. */
 (function installStandaloneAuth(BaseSessions, Ps5Sessions, SonyLinker, Session, done, root) {
     "use strict";
     function enabled() { return root.__spotifyStandaloneAuth === true; }
@@ -55,4 +55,4 @@
             return Promise.reject(new Error("Sony account linking disabled in standalone mode"));
         };
     });
-})(cG, dG, TG, uG, lG, window);
+})(__SPOTLESS_BASE__, __SPOTLESS_PS5__, __SPOTLESS_LINKER__, __SPOTLESS_SESSION__, __SPOTLESS_DONE__, window);

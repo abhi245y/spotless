@@ -4,9 +4,14 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 const { test } = require("node:test");
-const source = fs.readFileSync(path.join(__dirname, "..", "spotifytv.js"), "utf8");
-const patched = fs.readFileSync(path.join(__dirname, "spotifytv.standalone.js"), "utf8");
-const shim = fs.readFileSync(path.join(__dirname, "standalone-shim.js"), "utf8");
+// Minified names differ per frontend; the builder records them in the manifest.
+const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, "spotifytv.standalone.manifest.json"), "utf8"));
+const id = process.env.SPOTLESS_FRONTEND || manifest.frontends[0].id;
+const names = manifest.frontends.find(entry => entry.id === id).names;
+const source = fs.readFileSync(path.join(__dirname, "..", "bundles", id, "spotifytv.js"), "utf8");
+const patched = fs.readFileSync(path.join(__dirname, "..", "bundles", id, "spotifytv.standalone.js"), "utf8");
+const shim = fs.readFileSync(path.join(__dirname, "standalone-shim.js"), "utf8")
+    .replace(/__SPOTLESS_([A-Z0-9]+)__/g, (all, name) => names[name.toLowerCase()]);
 
 function originalMethod(name, next) {
     const prefix = "n." + name + "=";
@@ -31,8 +36,8 @@ function harness(mode = true) {
         this.logout = () => logout(this);
     }
     const root = { __spotifyStandaloneAuth: mode };
-    const context = vm.createContext({ cG: Base, dG: Ps5, TG: Linker, uG: Session,
-        lG() {}, window: root, Promise, Error, Ot: { capture() {} },
+    const context = vm.createContext({ [names.base]: Base, [names.ps5]: Ps5,
+        [names.linker]: Linker, [names.session]: Session, [names.done]() {}, window: root, Promise, Error, Ot: { capture() {} },
         WB: (unused, input) => input, KB() {}, sl: x => x !== undefined });
     Base.prototype.onBridgeSession = vm.runInContext("(" + originalMethod("onBridgeSession", "_resolveBridgeSession") + ")", context);
     Base.prototype._tryLoginLinkedUser = vm.runInContext("(" + originalMethod("_tryLoginLinkedUser", "poke") + ")", context);

@@ -22,7 +22,8 @@ hash before writing. A second concurrent instance will not
 install again, and an already patched cache is detected and left alone.
 `Spotless-Restore.elf` reverses the swap using the verified backups.
 
-The patched frontend is generated from pinned upstream assets (`f1b1b7e`). The
+Supported frontends are pinned in `frontend/standalone/frontends.json`, newest
+first. Consoles can keep an older frontend cached, so old entries stay useful. The
 shim lets the existing frontend publish a valid Spotify session without Sony
 account linking; sign-in, session validation, logout and playback stay as Spotify
 implemented them. Authentication identifiers you see in the bundle belong to that
@@ -40,24 +41,35 @@ sh tools/build_payload.sh
 
 This produces `payload/Spotless.elf` and `payload/Spotless-Restore.elf`.
 
-After changing the shim or the edits, fetch the pinned original and regenerate the
+After changing the shim or the edits, fetch the pinned originals and regenerate the
 edit table:
 
 ```sh
-curl --compressed -o frontend/spotifytv.js \
-  https://tv.scdn.co/ps5/v2/f1b1b7e/js/spotifytv.js
+python3 tools/update_frontend.py --fetch
 python3 frontend/standalone/build_patch.py
 ```
 
 The builder rejects any other input. It writes `payload/ui_patch.h` and the
-manifest (both checked in), plus a local `spotifytv.standalone.js` used by the
-tests. Spotify's code is never committed.
+manifest (both checked in), plus a local `spotifytv.standalone.js` per frontend in
+`frontend/bundles/`, used by the tests. Spotify's code is never committed.
+
+### When Spotify ships a new frontend
+
+```sh
+python3 tools/update_frontend.py --check
+python3 tools/update_frontend.py --add
+```
+
+`--add` pins the live frontend and regenerates the edit table. Minified names are
+found from the code around them, so this usually needs no manual work. If an anchor
+moved, it stops and leaves the pins unchanged; compare the bundles by hand. Then run
+the tests, rebuild and try the result on a console before releasing.
 
 ## Tests
 
 The full suite needs Python 3.9+, a C compiler, Clang with AddressSanitizer and
-UndefinedBehaviorSanitizer, Node.js and Firefox, plus `frontend/spotifytv.js`
-fetched as shown above.
+UndefinedBehaviorSanitizer, Node.js and Firefox, plus the bundles fetched as shown
+above.
 
 ```sh
 python3 tests/run_checks.py
