@@ -1,51 +1,162 @@
 {
-  "source_sha256": "bccd77047ca9bcda924c1de15f0d9990ce9eb420a5ea0733f5f75f27a47d5ebb",
-  "source_size": 2144073,
-  "patched_sha256": "a1657746d0b5d6df072fe95ee34d20fa6db9665578bc746eefc1d1aad05b52b4",
-  "patched_size": 2147753,
-  "shim_sha256": "14918cbf8c58c79ddc98738dff59058446ebb2aa88255ea9a9002c6b78c3e9ac",
+  "shim_sha256": "665313e4dc4ebb33f9e6515dcd7f1b8455bd4485a4a6cc93ded796cf8be29a08",
   "standalone_mode": true,
-  "edits": [
+  "frontends": [
     {
-      "name": "explicit-standalone-mode",
-      "source_byte_offset": 67,
-      "source_length": 28,
-      "replacement_length": 65
+      "id": "85582b5",
+      "names": {
+        "base": "fG",
+        "ps5": "vG",
+        "linker": "CG",
+        "session": "mG",
+        "done": "cG"
+      },
+      "source_sha256": "46c765337789a1dcf06452e68e07c5061926b813773b94194169de13984f8535",
+      "source_size": 2147498,
+      "patched_sha256": "75892f08a618c029f90c085c3746671d9f2c5bffadcd1153edd302452fc0f596",
+      "patched_size": 2151182,
+      "edits": [
+        {
+          "name": "explicit-standalone-mode",
+          "source_byte_offset": 67,
+          "source_length": 28,
+          "replacement_length": 65
+        },
+        {
+          "name": "install-authenticated-session-shim",
+          "source_byte_offset": 1314377,
+          "source_length": 70,
+          "replacement_length": 3197
+        },
+        {
+          "name": "standalone-needs-linking",
+          "source_byte_offset": 1482170,
+          "source_length": 61,
+          "replacement_length": 147
+        },
+        {
+          "name": "skip-sony-additional-scope",
+          "source_byte_offset": 1547164,
+          "source_length": 116,
+          "replacement_length": 155
+        },
+        {
+          "name": "authenticated-deeplinks",
+          "source_byte_offset": 1547746,
+          "source_length": 314,
+          "replacement_length": 669
+        },
+        {
+          "name": "diagnostic-controller-export",
+          "source_byte_offset": 1560310,
+          "source_length": 25,
+          "replacement_length": 65
+        }
+      ]
     },
     {
-      "name": "install-authenticated-session-shim",
-      "source_byte_offset": 1312632,
-      "source_length": 16,
-      "replacement_length": 3139
+      "id": "ad3ec52",
+      "names": {
+        "base": "fG",
+        "ps5": "vG",
+        "linker": "CG",
+        "session": "mG",
+        "done": "cG"
+      },
+      "source_sha256": "6353753dc0bbf761e0c3cfc386302cb71eb5915e8bdbaea06738de01192889a9",
+      "source_size": 2146662,
+      "patched_sha256": "b468200579dd9645eebacc5f44347b0c5b29cee172f16299c5c69654a016b030",
+      "patched_size": 2150346,
+      "edits": [
+        {
+          "name": "explicit-standalone-mode",
+          "source_byte_offset": 67,
+          "source_length": 28,
+          "replacement_length": 65
+        },
+        {
+          "name": "install-authenticated-session-shim",
+          "source_byte_offset": 1313795,
+          "source_length": 70,
+          "replacement_length": 3197
+        },
+        {
+          "name": "standalone-needs-linking",
+          "source_byte_offset": 1481498,
+          "source_length": 61,
+          "replacement_length": 147
+        },
+        {
+          "name": "skip-sony-additional-scope",
+          "source_byte_offset": 1546492,
+          "source_length": 116,
+          "replacement_length": 155
+        },
+        {
+          "name": "authenticated-deeplinks",
+          "source_byte_offset": 1547074,
+          "source_length": 314,
+          "replacement_length": 669
+        },
+        {
+          "name": "diagnostic-controller-export",
+          "source_byte_offset": 1559433,
+          "source_length": 25,
+          "replacement_length": 65
+        }
+      ]
     },
     {
-      "name": "standalone-needs-linking",
-      "source_byte_offset": 1479058,
-      "source_length": 61,
-      "replacement_length": 147
-    },
-    {
-      "name": "skip-sony-additional-scope",
-      "source_byte_offset": 1544019,
-      "source_length": 116,
-      "replacement_length": 155
-    },
-    {
-      "name": "authenticated-deeplinks",
-      "source_byte_offset": 1544601,
-      "source_length": 314,
-      "replacement_length": 669
-    },
-    {
-      "name": "diagnostic-controller-export",
-      "source_byte_offset": 1556963,
-      "source_length": 20,
-      "replacement_length": 60
+      "id": "f1b1b7e",
+      "names": {
+        "base": "cG",
+        "ps5": "dG",
+        "linker": "TG",
+        "session": "uG",
+        "done": "lG"
+      },
+      "source_sha256": "bccd77047ca9bcda924c1de15f0d9990ce9eb420a5ea0733f5f75f27a47d5ebb",
+      "source_size": 2144073,
+      "patched_sha256": "a1657746d0b5d6df072fe95ee34d20fa6db9665578bc746eefc1d1aad05b52b4",
+      "patched_size": 2147753,
+      "edits": [
+        {
+          "name": "explicit-standalone-mode",
+          "source_byte_offset": 67,
+          "source_length": 28,
+          "replacement_length": 65
+        },
+        {
+          "name": "install-authenticated-session-shim",
+          "source_byte_offset": 1312632,
+          "source_length": 16,
+          "replacement_length": 3139
+        },
+        {
+          "name": "standalone-needs-linking",
+          "source_byte_offset": 1479058,
+          "source_length": 61,
+          "replacement_length": 147
+        },
+        {
+          "name": "skip-sony-additional-scope",
+          "source_byte_offset": 1544019,
+          "source_length": 116,
+          "replacement_length": 155
+        },
+        {
+          "name": "authenticated-deeplinks",
+          "source_byte_offset": 1544601,
+          "source_length": 314,
+          "replacement_length": 669
+        },
+        {
+          "name": "diagnostic-controller-export",
+          "source_byte_offset": 1556963,
+          "source_length": 20,
+          "replacement_length": 60
+        }
+      ]
     }
-  ],
-  "limitations": [
-    "Tested on console with firmware 13.00",
-    "Native token/profile errors retain original behavior",
-    "Does not modify system music-card control center"
   ]
 }

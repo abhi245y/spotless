@@ -28,12 +28,12 @@ __pycache__/
 *.tmp
 .DS_Store
 Thumbs.db
-frontend/spotifytv.js
 payload/*.elf
 
 # Environment-owned mounts
 .agents/
 .codex/
 .aws/
-frontend/standalone/spotifytv.standalone.js
 frontend/cache-analysis/spotifytv-record.original
+
+frontend/bundles/

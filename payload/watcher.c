@@ -39,6 +39,7 @@ static char record_path[1024], temporary_path[1060];
 #include "cache_format.h"
 #include "ready_state.h"
 #include "ui_patch.h"
+#define SP_FRONTENDS (sizeof(sp_frontends) / sizeof(sp_frontends[0]))
 
 static int read_regular(const char *path, unsigned char **out, size_t *size,
                         size_t limit) {
@@ -166,7 +167,25 @@ typedef struct {
   int js, vendor, css, matches;
   uint64_t stamp;
   char path[1024];
+  const sp_frontend *frontend;
+  char unsupported[32]; /* Cached frontend this build has no edits for. */
 } sp_scan;
+static const sp_frontend *frontend_for(const char *identifier) {
+  for (size_t i = 0; i < SP_FRONTENDS; i++)
+    if (!strcmp(identifier, sp_frontends[i].js))
+      return &sp_frontends[i];
+  return NULL;
+}
+static void note_unsupported(const char *identifier, sp_scan *out) {
+  const size_t prefix = strlen(SP_FRONTEND_PREFIX),
+               suffix = strlen(SP_FRONTEND_SUFFIX), n = strlen(identifier);
+  if (n <= prefix + suffix || n - prefix - suffix >= sizeof(out->unsupported) ||
+      strncmp(identifier, SP_FRONTEND_PREFIX, prefix) ||
+      strcmp(identifier + n - suffix, SP_FRONTEND_SUFFIX))
+    return;
+  memcpy(out->unsupported, identifier + prefix, n - prefix - suffix);
+  out->unsupported[n - prefix - suffix] = 0;
+}
 static int hex_name(const char *s) {
   if (strlen(s) != 40)
     return 0;
@@ -175,8 +194,12 @@ static int hex_name(const char *s) {
       return 0;
   return 1;
 }
+/* Several frontends can be cached at once after Spotify ships a new one. Report
+ * the newest supported one, since that is the one Spotify loads. */
 static int scan_cache(const unsigned char salt[8], sp_scan *out) {
+  static sp_scan found[SP_FRONTENDS];
   memset(out, 0, sizeof(*out));
+  memset(found, 0, sizeof(found));
   DIR *partitions = opendir(CACHE "Records");
   if (!partitions)
     return 1;
@@ -220,12 +243,22 @@ static int scan_cache(const unsigned char salt[8], sp_scan *out) {
       sp_record m;
       if (n < 1 || sp_decode(prefix, (size_t)n, &m, 1))
         continue;
-      int kind = !strcmp(m.identifier, SP_IDENTIFIER) ? 1
-                 : !strcmp(m.identifier, SP_VENDOR)   ? 2
-                 : !strcmp(m.identifier, SP_CSS)      ? 3
-                                                      : 0;
-      if (!kind)
+      int kind = 0;
+      size_t which = 0;
+      for (; which < SP_FRONTENDS; which++) {
+        const sp_frontend *f = &sp_frontends[which];
+        kind = !strcmp(m.identifier, f->js)       ? 1
+               : !strcmp(m.identifier, f->vendor) ? 2
+               : !strcmp(m.identifier, f->css)    ? 3
+                                                  : 0;
+        if (kind)
+          break;
+      }
+      if (!kind) {
+        note_unsupported(m.identifier, out);
         continue;
+      }
+      sp_scan *hit = &found[which];
       unsigned char *data = NULL;
       size_t bytes = 0;
       if (read_regular(path, &data, &bytes, SP_MAX_RECORD))
@@ -235,23 +268,23 @@ static int scan_cache(const unsigned char salt[8], sp_scan *out) {
         continue;
       }
       if (kind == 1) {
-        out->matches++;
+        hit->matches++;
         if (sp_sha256_matches(data + m.body, (size_t)m.body_bytes,
-                              SP_SOURCE_SHA))
-          out->js = 1;
+                              sp_frontends[which].source_sha))
+          hit->js = 1;
         else if (sp_sha256_matches(data + m.body, (size_t)m.body_bytes,
-                                   SP_PATCH_SHA))
-          out->js = 2;
+                                   sp_frontends[which].patch_sha))
+          hit->js = 2;
         else
-          out->js = -1;
-        snprintf(out->path, sizeof(out->path), "%s", path);
+          hit->js = -1;
+        snprintf(hit->path, sizeof(hit->path), "%s", path);
         if (!lstat(path, &st))
-          out->stamp = (uint64_t)st.st_ino ^ (uint64_t)st.st_mtime << 32 ^
+          hit->stamp = (uint64_t)st.st_ino ^ (uint64_t)st.st_mtime << 32 ^
                        (uint64_t)st.st_size;
       } else if (kind == 2 && m.body_bytes)
-        out->vendor = 1;
+        hit->vendor = 1;
       else if (kind == 3 && m.body_bytes)
-        out->css = 1;
+        hit->css = 1;
       free(data);
     }
     closedir(resources);
@@ -259,6 +292,13 @@ static int scan_cache(const unsigned char salt[8], sp_scan *out) {
       break;
   }
   closedir(partitions);
+  for (size_t i = 0; i < SP_FRONTENDS; i++)
+    if (found[i].matches) {
+      memcpy(found[i].unsupported, out->unsupported, sizeof(out->unsupported));
+      *out = found[i];
+      out->frontend = &sp_frontends[i];
+      break;
+    }
   return rc;
 }
 /* Rebuild the patched record from this console's own cached frontend. The
@@ -267,38 +307,80 @@ static unsigned char *patch_record(const unsigned char *original, size_t size,
                                    const unsigned char salt[8],
                                    size_t *out_size) {
   sp_record m;
-  if (sp_validate(original, size, salt, &m) ||
-      !sp_sha256_matches(original + m.body, (size_t)m.body_bytes,
-                         SP_SOURCE_SHA))
+  if (sp_validate(original, size, salt, &m))
     return NULL;
+  const sp_frontend *f = frontend_for(m.identifier);
+  if (!f || !sp_sha256_matches(original + m.body, (size_t)m.body_bytes,
+                               f->source_sha))
+    return NULL;
+  const sp_edit *edits = f->edits;
   const unsigned char *src = original + m.body;
   size_t src_size = (size_t)m.body_bytes, cursor = 0, used = 0;
-  unsigned char *js = malloc(SP_PATCHED_SIZE);
+  unsigned char *js = malloc(f->patched_size);
   if (!js)
     return NULL;
-  for (size_t i = 0; i < sizeof(sp_edits) / sizeof(sp_edits[0]); i++) {
-    size_t keep = sp_edits[i].offset - cursor,
-           add = sp_edits[i].insert_length;
-    if (sp_edits[i].offset < cursor ||
-        sp_edits[i].length > src_size - sp_edits[i].offset ||
-        keep + add > SP_PATCHED_SIZE - used)
+  for (size_t i = 0; i < f->edit_count; i++) {
+    size_t keep = edits[i].offset - cursor,
+           add = edits[i].insert_length;
+    if (edits[i].offset < cursor ||
+        edits[i].length > src_size - edits[i].offset ||
+        keep + add > f->patched_size - used)
       goto fail;
     memcpy(js + used, src + cursor, keep);
-    memcpy(js + used + keep, sp_edits[i].insert, add);
+    memcpy(js + used + keep, edits[i].insert, add);
     used += keep + add;
-    cursor = sp_edits[i].offset + sp_edits[i].length;
+    cursor = edits[i].offset + edits[i].length;
   }
-  if (src_size - cursor != SP_PATCHED_SIZE - used)
+  if (src_size - cursor != f->patched_size - used)
     goto fail;
   memcpy(js + used, src + cursor, src_size - cursor);
-  /* sp_rebuild checks the result against SP_PATCH_SHA. */
+  /* sp_rebuild checks the result against the expected hash. */
   unsigned char *record =
-      sp_rebuild(original, size, salt, js, SP_PATCHED_SIZE, out_size);
+      sp_rebuild(original, size, salt, f, js, f->patched_size, out_size);
   free(js);
   return record;
 fail:
   free(js);
   return NULL;
+}
+/* A new frontend, a Spotify reinstall or a refetched cache entry makes the saved
+ * backup describe a record that no longer exists. Move such a set aside instead
+ * of deleting it. Anything that is not an intact record stays put, and
+ * save_exclusive then refuses it. */
+static int retire_backup(const unsigned char *original, size_t size) {
+  static const char *const names[] = {"original.record", "patched.record",
+                                      "record-path"};
+  unsigned char *old = NULL;
+  size_t bytes = 0;
+  if (read_regular(HOME "/original.record", &old, &bytes, SP_MAX_RECORD))
+    return 0;
+  sp_record m;
+  int stale = !sp_decode(old, bytes, &m, 1) && m.body <= bytes &&
+              m.body_bytes == bytes - m.body &&
+              (bytes != size || memcmp(old, original, size));
+  free(old);
+  if (!stale)
+    return 0;
+  char directory[128];
+  unsigned n = 1;
+  for (; n < 100; n++) {
+    snprintf(directory, sizeof(directory), HOME "/old-backup-%u", n);
+    if (!mkdir(directory, 0700))
+      break;
+    if (errno != EEXIST)
+      return 1;
+  }
+  if (n == 100)
+    return 1;
+  /* original.record goes last, so an interrupted move is retried. */
+  for (int i = 2; i >= 0; i--) {
+    char from[128], to[160];
+    snprintf(from, sizeof(from), HOME "/%s", names[i]);
+    snprintf(to, sizeof(to), "%s/%s", directory, names[i]);
+    if (rename(from, to) && errno != ENOENT)
+      return 1;
+  }
+  return 0;
 }
 static int apply_ui(const sp_scan *scan, const unsigned char salt[8]) {
   unsigned char *original = NULL;
@@ -312,6 +394,7 @@ static int apply_ui(const sp_scan *scan, const unsigned char salt[8]) {
   }
   snprintf(record_path, sizeof(record_path), "%s", scan->path);
   int rc =
+      retire_backup(original, bytes) ||
       save_exclusive(HOME "/original.record", original, bytes) ||
       save_exclusive(HOME "/patched.record", patched, new_size) ||
       save_exclusive(HOME "/record-path", (const unsigned char *)record_path,
@@ -355,8 +438,11 @@ static int restore_ui(void) {
       read_regular(HOME "/patched.record", &patched, &patched_size,
                    SP_MAX_RECORD))
     goto done;
-  if (sp_validate(patched, patched_size, salt, &m) ||
-      !sp_sha256_matches(patched + m.body, (size_t)m.body_bytes, SP_PATCH_SHA))
+  if (sp_validate(patched, patched_size, salt, &m))
+    goto done;
+  const sp_frontend *frontend = frontend_for(m.identifier);
+  if (!frontend || !sp_sha256_matches(patched + m.body, (size_t)m.body_bytes,
+                                      frontend->patch_sha))
     goto done;
   expected = patch_record(original, original_size, salt, &expected_size);
   if (!expected || expected_size != patched_size ||
@@ -466,7 +552,8 @@ int main(void) {
                 : "Original UI restored. Fully close and reopen Spotify.");
 #else
   notice("Ready. Open Spotify and leave its login page open.");
-  sp_ready_state ready = {0};
+  sp_ready_state ready = {0}, settled = {0};
+  char unsupported[32] = "";
   int result = 1, saw_assets = 0;
   struct timespec started;
   if (clock_gettime(CLOCK_MONOTONIC, &started)) {
@@ -484,9 +571,27 @@ int main(void) {
     unsigned char salt[8];
     sp_scan scan;
     int valid = !read_salt(salt) && !scan_cache(salt, &scan);
-    if (valid && scan.matches == 1 && scan.js == 2) {
-      notice("UI patch already installed. No changes needed. Use Spotify "
-             "sign-in or Connect.");
+    if (valid && scan.unsupported[0] && strcmp(unsupported, scan.unsupported)) {
+      snprintf(unsupported, sizeof(unsupported), "%s", scan.unsupported);
+      if (sp_log) {
+        fprintf(sp_log, "cached frontend %s is not supported by this build\n",
+                unsupported);
+        fflush(sp_log);
+      }
+    }
+    /* An older patched frontend may be about to be replaced by a newer one that
+     * is still downloading, so it has to settle like a fresh install does. */
+    int patched = valid && scan.matches == 1 && scan.js == 2;
+    int pid = patched ? backend_pid() : 0;
+    if (patched && (scan.frontend == &sp_frontends[0] ||
+                    sp_ready_step(&settled, pid, scan.stamp, 1))) {
+      if (scan.unsupported[0])
+        notice("UI patch already installed, but another cached Spotify "
+               "version is not supported. If sign-in fails, get a newer "
+               "Spotless.");
+      else
+        notice("UI patch already installed. No changes needed. Use Spotify "
+               "sign-in or Connect.");
       result = 0;
       break;
     }
@@ -501,7 +606,7 @@ int main(void) {
     }
     int assets =
         valid && scan.matches == 1 && scan.js == 1 && scan.vendor && scan.css;
-    int pid = assets ? backend_pid() : 0;
+    pid = assets ? backend_pid() : 0;
     if (assets && pid && !saw_assets) {
       notice("Spotify assets and backend loaded. Waiting five seconds for "
              "startup to settle.");
@@ -519,7 +624,10 @@ int main(void) {
       result = 0;
       break;
     }
-    if (second == 59)
+    if (second == 59 && unsupported[0])
+      notice("Spotify has a version this Spotless does not support. No patch "
+             "applied; get a newer Spotless. Details in watcher.log.");
+    else if (second == 59)
       notice("Still waiting for Spotify assets and backend. Keep login page "
              "open; check DNS/internet if loading fails.");
     sleep(1);

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Run on the home PC; compile host checks only in an owned temporary folder."""
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -16,13 +17,17 @@ def run(command, cwd=ROOT):
 
 
 def main():
-    # Spotify's frontend is not redistributed. Tests derive their inputs from a
-    # local copy of the pinned bundle, which build_patch.py verifies by hash.
-    original = ROOT / "frontend/spotifytv.js"
-    if not original.exists():
-        sys.exit("Missing frontend/spotifytv.js. Fetch it with:\n  curl --compressed -o frontend/spotifytv.js "
-                 "https://tv.scdn.co/ps5/v2/f1b1b7e/js/spotifytv.js")
+    # Spotify's frontend is not redistributed. Tests derive their inputs from local
+    # copies of the pinned bundles, which build_patch.py verifies by hash.
     run([sys.executable, "frontend/standalone/build_patch.py"])
+    frontends = [entry["id"] for entry in json.loads((ROOT / "frontend/standalone/frontends.json").read_text())]
+    for name in frontends:
+        # Anchors can apply cleanly and still produce a bundle that does not parse.
+        run(["node", "--check", f"frontend/bundles/{name}/spotifytv.standalone.js"])
+        subprocess.run(["node", "--test", "frontend/standalone/test_patch.js"], cwd=ROOT, check=True,
+                       env={**os.environ, "SPOTLESS_FRONTEND": name})
+    # The captured header belongs to f1b1b7e.
+    original = ROOT / "frontend/bundles/f1b1b7e/spotifytv.js"
     record = ROOT / "frontend/cache-analysis/spotifytv-record.original"
     record.write_bytes((ROOT / "frontend/cache-analysis/spotifytv-record.header").read_bytes() + original.read_bytes())
     decode_metadata(record.read_bytes())
@@ -34,7 +39,8 @@ def main():
     subprocess.run([sys.executable,"-m","unittest","discover","-s","tests","-p","test_watcher.py","-v"],cwd=ROOT,env=sanitizer_env,check=True)
     run([sys.executable, "test_cache_record.py"], ROOT / "frontend/cache-analysis")
     run([sys.executable, "test_builder.py"], ROOT / "frontend/standalone")
-    run([sys.executable, "browser_tests.py", "--timeout", "45"], ROOT / "frontend/standalone")
+    for name in frontends:
+        run([sys.executable, "browser_tests.py", "--timeout", "45", "--frontend", name], ROOT / "frontend/standalone")
 
 
 if __name__ == "__main__":

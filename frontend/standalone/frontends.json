@@ -1,0 +1,18 @@
+[
+  {
+    "id": "85582b5",
+    "vendor": "vendors.825bf774a8bd6309d0b9.js",
+    "source_sha256": "46c765337789a1dcf06452e68e07c5061926b813773b94194169de13984f8535"
+  },
+  {
+    "id": "ad3ec52",
+    "vendor": "vendors.7a43c6f3806ab84ab1b8.js",
+    "source_sha256": "6353753dc0bbf761e0c3cfc386302cb71eb5915e8bdbaea06738de01192889a9"
+  },
+  {
+    "id": "f1b1b7e",
+    "vendor": "vendors.dabde9b04d44f0f634b7.js",
+    "source_sha256": "bccd77047ca9bcda924c1de15f0d9990ce9eb420a5ea0733f5f75f27a47d5ebb",
+    "shim_before": "function OG(e){"
+  }
+]

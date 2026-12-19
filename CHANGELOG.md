@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Support Spotify's current PS5 frontend `85582b5` (December 18, 2026) and the
+  previous `ad3ec52`, alongside `f1b1b7e`. Version 0.2.0-beta only knew `f1b1b7e`
+  and timed out on anything newer. The `ad3ec52` edits come from the community
+  work in [#5](https://github.com/abhi245y/spotless/issues/5) and
+  [#7](https://github.com/abhi245y/spotless/issues/7).
+- Patching no longer fails when `/data/spotless/` holds backups from an earlier
+  frontend or an earlier Spotify install. They are moved to `old-backup-N/`.
+
+### Added
+
+- The log and a notification say when Spotify uses a frontend this build does not
+  support, instead of only timing out.
+- `tools/update_frontend.py` checks for, and pins, new Spotify frontends.
+
+### Tested
+
+- Firmware 13.60 with Spotify 01.020.000 and frontend `85582b5`.
+
 ## 0.2.0-beta
 
 First public release.
