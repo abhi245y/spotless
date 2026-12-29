@@ -1,7 +1,9 @@
 """Native cache implementation cross-checked against Python reference and real files."""
 import hashlib
+import json
 import os
 from pathlib import Path
+import shutil
 import struct
 import subprocess
 import sys
@@ -9,8 +11,23 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+FRONTENDS = json.loads((ROOT / "frontend/standalone/frontends.json").read_text())
+NEWEST = FRONTENDS[0]
+OLDER = FRONTENDS[1]
+
+
+def url(frontend, path):
+    return "https://tv.scdn.co/ps5/v2/" + frontend["id"] + "/" + path
+
+
+def asset_urls(frontend):
+    return (("C", url(frontend, "js/" + frontend["vendor"])), ("D", url(frontend, "css/spotifytv.css")))
+
+
+def bundle(frontend, name="spotifytv.js"):
+    return ROOT / "frontend/bundles" / frontend["id"] / name
 sys.path.insert(0,str(ROOT / "frontend/cache-analysis"))
-from cache_record import decode_metadata, rebuild_record, validate_record, salted_sha1
+from cache_record import rebuild_record, salted_sha1
 
 
 def fixture(body,identifier,salt,wide=False):
@@ -41,21 +58,20 @@ class WatcherTests(unittest.TestCase):
             command += ["-O1","-g","-fsanitize=address,undefined","-fno-omit-frame-pointer"]
         command += ['-DHOME="'+str(cls.home)+'"','-DCACHE="'+str(cls.cache)+'/"',str(ROOT/"tests/watcher_core.c"),"-o",str(cls.binary)]
         subprocess.run(command,check=True)
-        record=(ROOT/"frontend/cache-analysis/spotifytv-record.original").read_bytes();m=decode_metadata(record)
-        cls.source=record[m.body_offset:];cls.js=ROOT/"frontend/standalone/spotifytv.standalone.js"
+        cls.source=bundle(NEWEST).read_bytes();cls.js=bundle(NEWEST,"spotifytv.standalone.js")
 
     @classmethod
     def tearDownClass(cls):cls.temp.cleanup()
 
     def setUp(self):
-        for p in self.home.iterdir():p.unlink()
+        for p in self.home.iterdir():shutil.rmtree(p) if p.is_dir() else p.unlink()
         for p in self.resource.iterdir():p.unlink()
         self.salt=b"new-salt";(self.cache/"salt").write_bytes(self.salt)
         self.record=self.resource/("B"*40)
-        self.original=fixture(self.source,"https://tv.scdn.co/ps5/v2/f1b1b7e/js/spotifytv.js",self.salt)
+        self.original=fixture(self.source,url(NEWEST,"js/spotifytv.js"),self.salt)
         self.record.write_bytes(self.original);self.record.chmod(0o640)
-        for letter,url in (("C","https://tv.scdn.co/ps5/v2/f1b1b7e/js/vendors.dabde9b04d44f0f634b7.js"),("D","https://tv.scdn.co/ps5/v2/f1b1b7e/css/spotifytv.css")):
-            (self.resource/(letter*40)).write_bytes(fixture(b"nonempty asset",url,self.salt))
+        for letter,address in asset_urls(NEWEST):
+            (self.resource/(letter*40)).write_bytes(fixture(b"nonempty asset",address,self.salt))
 
     def run_core(self,action,argument=None):
         return subprocess.run([str(self.binary),action,str(argument or self.js)],capture_output=True,text=True)
@@ -86,7 +102,7 @@ class WatcherTests(unittest.TestCase):
 
     def test_utf16_metadata_and_different_salt(self):
         self.salt=b"salt-two";(self.cache/"salt").write_bytes(self.salt)
-        self.original=fixture(self.source,"https://tv.scdn.co/ps5/v2/f1b1b7e/js/spotifytv.js",self.salt,wide=True)
+        self.original=fixture(self.source,url(NEWEST,"js/spotifytv.js"),self.salt,wide=True)
         self.record.write_bytes(self.original)
         # Other assets must also validate against this console's salt.
         self.set_assets_for_salt()
@@ -94,11 +110,11 @@ class WatcherTests(unittest.TestCase):
         self.assertEqual(self.record.read_bytes(),rebuild_record(self.original,self.js.read_bytes(),self.salt))
 
     def set_assets_for_salt(self):
-        for letter,url in (("C","https://tv.scdn.co/ps5/v2/f1b1b7e/js/vendors.dabde9b04d44f0f634b7.js"),("D","https://tv.scdn.co/ps5/v2/f1b1b7e/css/spotifytv.css")):
-            (self.resource/(letter*40)).write_bytes(fixture(b"asset",url,self.salt))
+        for letter,address in asset_urls(NEWEST):
+            (self.resource/(letter*40)).write_bytes(fixture(b"asset",address,self.salt))
 
     def test_corruption_missing_assets_and_unknown_frontend_refused(self):
-        for changed in (self.original[:-1],self.original[:-1]+bytes([self.original[-1]^1]),fixture(b"unknown frontend","https://tv.scdn.co/ps5/v2/f1b1b7e/js/spotifytv.js",self.salt)):
+        for changed in (self.original[:-1],self.original[:-1]+bytes([self.original[-1]^1]),fixture(b"unknown frontend",url(NEWEST,"js/spotifytv.js"),self.salt)):
             self.record.write_bytes(changed)
             self.assertNotEqual(self.run_core("apply").returncode,0)
             self.assertEqual(self.record.read_bytes(),changed)
@@ -141,6 +157,62 @@ class WatcherTests(unittest.TestCase):
         self.assertEqual(self.record.read_bytes(),b"unexpected live content")
         (self.home/"record-path").write_bytes(b"/system_ex/other")
         self.assertNotEqual(self.run_core("restore").returncode,0)
+
+    def install_frontend(self,frontend,letter):
+        """Cache a frontend's assets beside whatever is already there."""
+        record=self.resource/(letter*40)
+        record.write_bytes(fixture(bundle(frontend).read_bytes(),url(frontend,"js/spotifytv.js"),self.salt))
+        for offset,(_,address) in enumerate(asset_urls(frontend),1):
+            (self.resource/(chr(ord(letter)+offset)*40)).write_bytes(fixture(b"asset",address,self.salt))
+        return record
+
+    def test_every_supported_frontend_applies_and_restores(self):
+        for frontend in FRONTENDS:
+            with self.subTest(frontend=frontend["id"]):
+                for p in self.resource.iterdir():p.unlink()
+                for p in self.home.iterdir():shutil.rmtree(p) if p.is_dir() else p.unlink()
+                record=self.install_frontend(frontend,"A");original=record.read_bytes()
+                self.assertEqual(self.run_core("apply").returncode,0)
+                expected=bundle(frontend,"spotifytv.standalone.js").read_bytes()
+                self.assertEqual(record.read_bytes(),rebuild_record(original,expected,self.salt))
+                self.assertEqual(self.run_core("restore").returncode,0)
+                self.assertEqual(record.read_bytes(),original)
+
+    def test_upgrade_from_older_patched_frontend_keeps_old_backup(self):
+        for p in self.resource.iterdir():p.unlink()
+        old=self.install_frontend(OLDER,"A");old_original=old.read_bytes()
+        self.assertEqual(self.run_core("apply").returncode,0)
+        old_patched=old.read_bytes()
+        new=self.install_frontend(NEWEST,"D");new_original=new.read_bytes()
+        self.assertEqual(self.run_core("scan").stdout.strip(),"0 1 1 1 1")
+        self.assertEqual(self.run_core("apply").returncode,0)
+        self.assertEqual(new.read_bytes(),rebuild_record(new_original,self.js.read_bytes(),self.salt))
+        self.assertEqual(old.read_bytes(),old_patched)
+        retired=self.home/"old-backup-1"
+        self.assertEqual((retired/"original.record").read_bytes(),old_original)
+        self.assertEqual((retired/"patched.record").read_bytes(),old_patched)
+        self.assertEqual((retired/"record-path").read_bytes(),str(old).encode())
+        self.assertEqual(self.run_core("restore").returncode,0)
+        self.assertEqual(new.read_bytes(),new_original)
+
+    def test_reinstalled_spotify_with_new_salt_can_be_patched_again(self):
+        self.assertEqual(self.run_core("apply").returncode,0)
+        self.salt=b"salt-two";(self.cache/"salt").write_bytes(self.salt)
+        self.original=fixture(self.source,url(NEWEST,"js/spotifytv.js"),self.salt)
+        self.record.write_bytes(self.original);self.set_assets_for_salt()
+        self.assertEqual(self.run_core("apply").returncode,0)
+        self.assertEqual(self.record.read_bytes(),rebuild_record(self.original,self.js.read_bytes(),self.salt))
+        self.assertTrue((self.home/"old-backup-1/original.record").exists())
+
+    def test_unsupported_frontend_is_named_and_untouched(self):
+        for p in self.resource.iterdir():p.unlink()
+        unknown={"id":"0123abc","vendor":"vendors.x.js"}
+        record=self.resource/("A"*40)
+        record.write_bytes(fixture(b"future frontend",url(unknown,"js/spotifytv.js"),self.salt))
+        before=record.read_bytes()
+        self.assertNotEqual(self.run_core("apply").returncode,0)
+        self.assertEqual(self.run_core("unsupported").stdout.strip(),"0123abc")
+        self.assertEqual(record.read_bytes(),before)
 
 
 if __name__=="__main__":unittest.main()

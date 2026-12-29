@@ -15,7 +15,8 @@ page on its own is not enough.
 - Make sure you loaded `Spotless.elf` (not the restore payload) and Spotify is open.
 - Spotless waits up to ten minutes for the supported frontend to load, then exits.
   Its process disappearing does not mean the patch was removed.
-- If Spotify has a different frontend version, Spotless refuses to patch it.
+- If Spotify has a different frontend version, Spotless refuses to patch it and
+  names the version in `watcher.log`.
   Do not disable the hash checks; [open an issue](#report-an-issue) instead.
 
 Check `/data/spotless/watcher.log` for details.

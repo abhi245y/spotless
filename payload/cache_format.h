@@ -5,14 +5,17 @@
 #include "digest.h"
 #include <stdlib.h>
 #define SP_MAX_RECORD (32u * 1024u * 1024u)
-#define SP_IDENTIFIER "https://tv.scdn.co/ps5/v2/f1b1b7e/js/spotifytv.js"
-#define SP_VENDOR                                                              \
-  "https://tv.scdn.co/ps5/v2/f1b1b7e/js/vendors.dabde9b04d44f0f634b7.js"
-#define SP_CSS "https://tv.scdn.co/ps5/v2/f1b1b7e/css/spotifytv.css"
-#define SP_SOURCE_SHA                                                          \
-  "bccd77047ca9bcda924c1de15f0d9990ce9eb420a5ea0733f5f75f27a47d5ebb"
-#define SP_PATCH_SHA                                                           \
-  "a1657746d0b5d6df072fe95ee34d20fa6db9665578bc746eefc1d1aad05b52b4"
+typedef struct {
+  uint32_t offset, length, insert_length;
+  const char *insert;
+} sp_edit;
+typedef struct {
+  const char *id, *js, *vendor, *css, *source_sha, *patch_sha;
+  uint32_t patched_size, edit_count;
+  const sp_edit *edits;
+} sp_frontend;
+#define SP_FRONTEND_PREFIX "https://tv.scdn.co/ps5/v2/"
+#define SP_FRONTEND_SUFFIX "/js/spotifytv.js"
 typedef struct {
   const unsigned char *p;
   size_t size, off;
@@ -144,13 +147,15 @@ static int sp_validate(const unsigned char *data, size_t size,
 }
 static unsigned char *sp_rebuild(const unsigned char *data, size_t size,
                                  const unsigned char salt[8],
+                                 const sp_frontend *frontend,
                                  const unsigned char *js, size_t js_size,
                                  size_t *out_size) {
   sp_record r;
   if (sp_validate(data, size, salt, &r) ||
-      strcmp(r.identifier, SP_IDENTIFIER) ||
-      !sp_sha256_matches(data + r.body, (size_t)r.body_bytes, SP_SOURCE_SHA) ||
-      !sp_sha256_matches(js, js_size, SP_PATCH_SHA) ||
+      strcmp(r.identifier, frontend->js) ||
+      !sp_sha256_matches(data + r.body, (size_t)r.body_bytes,
+                         frontend->source_sha) ||
+      !sp_sha256_matches(js, js_size, frontend->patch_sha) ||
       js_size > SP_MAX_RECORD - r.body)
     return NULL;
   size_t n = r.body + js_size;

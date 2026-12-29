@@ -44,6 +44,10 @@ int main(int argc, char **argv) {
            scan.matches);
     return rc;
   }
+  if (!strcmp(argv[1], "unsupported")) {
+    puts(scan.unsupported);
+    return rc;
+  }
   if (strcmp(argv[1], "apply") || rc || scan.matches != 1 || scan.js < 1 ||
       !scan.vendor || !scan.css)
     return 1;

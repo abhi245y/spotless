@@ -63,7 +63,8 @@ changes nothing.
 Restoring does not sign you out of Spotify.
 
 Backups and the log live in `/data/spotless/` (`original.record`,
-`patched.record`, `record-path`, `watcher.log`). Keep this folder if you may want
+`patched.record`, `record-path`, `watcher.log`). Backups from an earlier Spotify
+frontend or install are kept in `old-backup-1/` and so on. Keep this folder if you may want
 to restore later, and never copy files over Spotify's live cache by FTP.
 
 ## Problems
