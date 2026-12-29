@@ -44,6 +44,7 @@ this table updates automatically.
 <!-- compat:start -->
 | Firmware | Status | Reports |
 | --- | --- | --- |
+| 14.42 | Does not work | [0 works, 1 does not](https://github.com/abhi245y/spotless/issues?q=label%3Acompat-report%20%2214.42%22) |
 | 13.60 | Works | [1 works, 0 does not](https://github.com/abhi245y/spotless/issues?q=label%3Acompat-report%20%2213.60%22) |
 | 13.40 | Does not work | [0 works, 1 does not](https://github.com/abhi245y/spotless/issues?q=label%3Acompat-report%20%2213.40%22) |
 | 13.20 | Does not work | [0 works, 1 does not](https://github.com/abhi245y/spotless/issues?q=label%3Acompat-report%20%2213.20%22) |
